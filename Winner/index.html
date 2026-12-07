@@ -145,6 +145,11 @@ button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cu
 .dark{position:fixed;inset:0;z-index:9;background:#000;opacity:0;visibility:hidden;transition:opacity 2s ease-in-out,visibility 0s 2s}
 .dark.on{opacity:1;visibility:visible;transition:opacity 2s ease-in-out}
 .dark.now{transition:none}
+/* the dark hour: a line clock, the time left, then his line, centred */
+.dark{display:flex;flex-direction:column;align-items:center;justify-content:center}
+.dk-clock{display:block;flex:none;overflow:visible}
+.dk-t{display:flex;justify-content:center}
+.dk-t>.gt{flex:none}
 
 /* coins + candy, flash, shake */
 #fx{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
@@ -220,7 +225,7 @@ button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cu
 <canvas id="fx"></canvas>
 <div class="win" id="win"><div class="glow"></div><div class="lines" id="wLines"></div></div>
 <div id="flash"></div>
-<div class="dark" id="dark"></div>
+<div class="dark" id="dark"><svg class="dk-clock" id="dkClock" viewBox="0 0 24 24" fill="none" stroke="url(#dkG)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><defs><linearGradient id="dkG" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22"><stop offset="0" stop-color="#fffde6"/><stop offset=".32" stop-color="#ffef5c"/><stop offset=".66" stop-color="#ffc300"/><stop offset="1" stop-color="#ff8f00"/></linearGradient></defs><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.6 2.2"/></svg><div class="dk-t" id="dkT"></div><div id="dkN"><span class="gt g-white" data-t="TIME TO ACCOMPLISH"><span>TIME TO ACCOMPLISH</span></span><span class="gt g-white" data-t="SOME GOALS"><span>SOME GOALS</span></span></div></div>
 
 <section class="ns" id="ns">
   <div class="step" id="stQ">
@@ -946,7 +951,7 @@ function toIdle() {
 /* ---------- 16-spin stop: NOW GO OUT THERE AND WIN!, then the whole screen goes black for an hour, then 16 more ---------- */
 const DARK_MS = 3600000;
 function goDark() {
-  state = 'dark'; S.stopDue = false; S.lockUntil = Date.now() + DARK_MS; save();
+  state = 'dark'; S.stopDue = false; S.lockUntil = Date.now() + DARK_MS; save(); startDark();
   spinBtn.classList.remove('ready'); showHint();
   showLines([['NOW GO OUT', 'g-white', .6], ['THERE AND', 'g-white', .6], ['WIN!', 'g-yellow', 1.5]], 'on');
   setTimeout(() => darkEl.classList.add('on'), 4000);   // the message, then a 2 s fade to black
@@ -955,16 +960,48 @@ function goDark() {
 }
 // opened again inside the hour: black at once
 function darkNow() {
-  state = 'dark'; S.lockUntil = Math.min(S.lockUntil, Date.now() + DARK_MS);
+  state = 'dark'; S.lockUntil = Math.min(S.lockUntil, Date.now() + DARK_MS); startDark();
   spinBtn.classList.remove('ready'); showHint();
   darkEl.classList.add('on', 'now');
   setTimeout(checkDark, S.lockUntil - Date.now() + 100);
 }
 function checkDark() { if (state === 'dark' && Date.now() >= S.lockUntil) wake(); }
 function wake() {
-  S.lockUntil = 0; save();
+  S.lockUntil = 0; save(); clearInterval(dkIv);
   darkEl.classList.remove('on', 'now');
   state = 'idle'; spinBtn.classList.add('ready'); showPhrases(true); showHint();
+}
+// on the black: the clock, the time left (59:59 down to 0:00), TIME TO ACCOMPLISH SOME GOALS
+const dkT = $('dkT'), dkN = $('dkN'), dkClock = $('dkClock');
+let dkIv = 0, dkTxt = '';
+function startDark() { dkTxt = ''; clearInterval(dkIv); tickDark(); dkIv = setInterval(tickDark, 250); }
+function tickDark() {
+  const s = Math.max(0, Math.min(3599, Math.ceil((S.lockUntil - Date.now()) / 1000)));
+  const t = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  if (t !== dkTxt) {
+    if (t.length !== dkTxt.length) { dkT.innerHTML = ''; for (const ch of t) dkT.appendChild(gt(ch, 'g-yellow')); dkTxt = t; fitDark(); }
+    else { [...t].forEach((ch, n) => { if (ch !== dkTxt[n]) setGt(dkT.children[n], ch); }); dkTxt = t; }
+  }
+  if (s <= 0) checkDark();
+}
+// every digit sits in a box as wide as the widest digit, so the time holds still while it counts
+function fitDark() {
+  if (!dkTxt) return;
+  const maxW = Math.min(innerWidth - 28, cell * 5.6);
+  const m = gt('0', 'g-yellow'); m.style.cssText = 'position:absolute;visibility:hidden;font-size:100px';
+  dkT.appendChild(m);
+  let d = 0;
+  for (const ch of '0123456789') { setGt(m, ch); d = Math.max(d, m.firstElementChild.offsetWidth); }
+  setGt(m, ':'); let c = m.firstElementChild.offsetWidth;
+  m.remove();
+  const px = Math.min(cell * 1.5, 100 * maxW / (4 * d + c || 1));   // sized off 59:59
+  d *= px / 100; c *= px / 100;
+  [...dkT.children].forEach(el => { el.style.fontSize = px + 'px'; el.style.width = (el.dataset.t === ':' ? c : d).toFixed(1) + 'px'; });
+  dkClock.style.width = dkClock.style.height = Math.round(px * .9) + 'px';
+  const ls = [...dkN.children]; ls.forEach(l => fit(l, maxW, cell * .6));
+  const np = Math.min(...ls.map(l => parseFloat(l.style.fontSize)));
+  ls.forEach(l => { l.style.fontSize = np + 'px'; });
+  darkEl.style.gap = Math.round(cell * .22) + 'px';
 }
 
 // YOU ARE A / WINNER, / NAME! / +$amount
@@ -1316,6 +1353,7 @@ function onResize() {
     if (state !== 'spinning') reels.forEach(r => { r.strip.style.transform = 'translate3d(0,' + (-cell).toFixed(2) + 'px,0)'; });
     renderTopper(); fitBal(); placeAll(); fitHint();
     if (ns.classList.contains('on')) fitNameScreen();
+    if (state === 'dark') fitDark();
   });
 }
 window.addEventListener('resize', onResize);
