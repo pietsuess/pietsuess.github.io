@@ -145,11 +145,6 @@ button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cu
 .dark{position:fixed;inset:0;z-index:9;background:#000;opacity:0;visibility:hidden;transition:opacity 2s ease-in-out,visibility 0s 2s}
 .dark.on{opacity:1;visibility:visible;transition:opacity 2s ease-in-out}
 .dark.now{transition:none}
-/* pop words: his words slam in, tilted, above or below the reels, about a second each */
-.pops{position:fixed;inset:0;z-index:3;pointer-events:none;overflow:hidden}
-.popw{position:absolute;transform:rotate(var(--r));animation:popWord 1.05s ease-out both}
-@keyframes popWord{0%{opacity:0;transform:rotate(var(--r)) scale(.3)}16%{opacity:1;transform:rotate(var(--r)) scale(1.12)}28%{transform:rotate(var(--r)) scale(1)}80%{opacity:1;transform:rotate(var(--r)) scale(1)}100%{opacity:0;transform:rotate(var(--r)) scale(.5)}}
-@keyframes popFade{0%,100%{opacity:0}15%,80%{opacity:1}}
 
 /* coins + candy, flash, shake */
 #fx{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
@@ -197,7 +192,6 @@ button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cu
   .rays{animation:none}
   .spin.ready,.spin.ready::after,.party .topper,.hint{animation:none}
   .dance .machine,.dance .topper,.panel .gt.pop{animation:none}
-  .popw{animation-name:popFade}
   .win.dance .ln{animation:slam .5s cubic-bezier(.18,1.55,.4,1) both;animation-delay:calc(var(--n)*90ms)}
 }
 </style>
@@ -225,7 +219,6 @@ button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cu
 
 <canvas id="fx"></canvas>
 <div class="win" id="win"><div class="glow"></div><div class="lines" id="wLines"></div></div>
-<div class="pops" id="pops"></div>
 <div id="flash"></div>
 <div class="dark" id="dark"></div>
 
@@ -297,7 +290,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 /* ---------- elements ---------- */
 const app = $('app'), bg = $('bg'), raysC = $('rays'), balEl = $('bal'), balTxt = $('balTxt'), sndBtn = $('snd');
 const spinBtn = $('spin'), topper = $('topper'), panel = $('panel'), machine = $('machine');
-const win = $('win'), wLines = $('wLines'), flashEl = $('flash'), fx = $('fx'), popsEl = $('pops');
+const win = $('win'), wLines = $('wLines'), flashEl = $('flash'), fx = $('fx');
 const pf = $('pf'), hint = $('hint'), ctrl = spinBtn.parentNode, darkEl = $('dark');
 const ns = $('ns'), nameIn = $('nameIn'), nameGo = $('nameGo'), pickW = $('pickW'), pickL = $('pickL'), yesGo = $('yesGo');
 const reels = Array.from(document.querySelectorAll('.reel')).map((el, i) => ({el, i, strip: el.querySelector('.strip'), cells: [], m: null, stopped: true, lastCell: 0}));
@@ -345,8 +338,9 @@ function fitBal() { fit(balTxt, Math.max(60, app.clientWidth - 2 * (sndBtn.offse
 
 /* ---------- sign: phrases at rest, YOU ARE A WINNER, NAME! only after a spin lands ---------- */
 const PHRASES = [['FEELING', 'LUCKY?'], ['YOUR WIN IS', 'WAITING'], ['WINNERS', 'SPIN HERE'], ['TODAY IS', 'YOUR DAY'], ['BIG WINS', 'AHEAD'], ['FORTUNE', 'LOVES YOU']];
-let signWin = false, phraseI = 0, phraseIv = 0;
+let signWin = false, phraseI = 0, phraseIv = 0, wordTO = 0;
 function renderTopper(pop) {
+  clearTimeout(wordTO);   // a pop word in the sign gives way
   panel.innerHTML = '';
   const t = signWin ? [S.name ? 'YOU ARE A WINNER,' : 'YOU ARE A', S.name ? S.name + '!' : 'WINNER!'] : PHRASES[phraseI];
   const l1 = gt(t[0], 'g-white'), l2 = gt(t[1], 'g-yellow');
@@ -1001,12 +995,11 @@ function showLines(L, cls, amt, k) {
   win.className = 'win ' + cls;
 }
 
-/* ---------- pop words: his words slam in, tilted, above or below the reels; never over the middle line or the banner ---------- */
+/* ---------- pop words: his words take over the sign over the machine for 1.5 s, then the sign goes back; nowhere else ---------- */
 const POPS = ['SUCCESS!', 'VICTORY!', 'WINNING!', 'ALL IS POSSIBLE!', 'YOU DID IT!', 'SUCH SKILL!', 'TRIUMPH!', 'CHAMPION!', 'UNSTOPPABLE!',
   'ON FIRE!', 'PURE GOLD!', 'NUMBER ONE!', 'BORN TO WIN!', 'YOU DESERVE IT!'];
 const POPC = ['g-yellow', 'g-pink', 'g-white', 'g-gold'];
-const reelWin = machine.querySelector('.window');
-let popBag = [], popLast = '', popSide = 0;
+let popBag = [], popLast = '';
 function popWord() {
   if (state === 'dark' || app.classList.contains('hidden')) return;
   if (!popBag.length) {   // every word once, in a new random order, before any repeats
@@ -1014,29 +1007,15 @@ function popWord() {
     if (popBag[0] === popLast) popBag.push(popBag.shift());
   }
   const txt = popBag.shift(); popLast = txt;
-  const W = innerWidth, H = innerHeight, cs = getComputedStyle(app);
-  // two zones: above the reel window and below it, both clear of the banner while it is up
-  let a0 = parseFloat(cs.paddingTop) || 10, a1 = machine.offsetTop + reelWin.offsetTop, b0 = a1 + reelWin.offsetHeight, b1 = H - (parseFloat(cs.paddingBottom) || 14);
-  if (win.classList.contains('on') && wLines.offsetHeight) { a1 = Math.min(a1, wLines.offsetTop); b0 = Math.max(b0, wLines.offsetTop + wLines.offsetHeight); }
-  const el = gt(txt, POPC[Math.random() * POPC.length | 0]); el.classList.add('popw');
-  popsEl.appendChild(el);
-  fit(el, W - 28, cell * .42);
-  // room for the tilt and the 1.12 overshoot
-  const r = (Math.random() * 2 - 1) * 6, rad = Math.abs(r) * Math.PI / 180, co = Math.cos(rad), si = Math.sin(rad);
-  const w = el.offsetWidth, h = el.offsetHeight, ew = (w * co + h * si) * 1.12, eh = (h * co + w * si) * 1.12;
-  // sides take turns; the other side when this one is shorter than the word
-  let z = popSide ? [b0, b1] : [a0, a1];
-  const o = popSide ? [a0, a1] : [b0, b1];
-  if (z[1] - z[0] < eh && o[1] - o[0] > z[1] - z[0]) z = o;
-  popSide ^= 1;
-  const s = Math.min(1, (z[1] - z[0]) / eh, (W - 28) / ew), fs = parseFloat(el.style.fontSize) * s;
-  if (fs < 14) { el.remove(); return; }
-  el.style.fontSize = fs.toFixed(1) + 'px';
-  const cx = 14 + ew * s / 2 + Math.random() * Math.max(0, W - 28 - ew * s), cy = z[0] + eh * s / 2 + Math.random() * Math.max(0, z[1] - z[0] - eh * s);
-  el.style.left = (cx - w * s / 2).toFixed(1) + 'px'; el.style.top = (cy - h * s / 2).toFixed(1) + 'px';
-  el.style.setProperty('--r', r.toFixed(1) + 'deg');
-  el.addEventListener('animationend', () => el.remove());
-  while (popsEl.children.length > 3) popsEl.firstChild.remove();
+  // one line, as big as the sign allows; the sign keeps its height (its two lines = .928 cell)
+  panel.innerHTML = '';
+  const l = gt(txt, POPC[Math.random() * POPC.length | 0]);
+  if (!RM) l.classList.add('pop');
+  panel.appendChild(l);
+  fit(l, (panel.clientWidth - cell * .2) / 1.1, cell * .89);   // 1.1 = room for the pop's overshoot, inside the box
+  l.style.lineHeight = (cell * .928).toFixed(1) + 'px';
+  clearTimeout(wordTO);
+  wordTO = setTimeout(() => renderTopper(true), 1500);   // then the sign goes back to what it showed
 }
 
 /* ---------- every 4th win: SPECIAL PRIZE, then the celebration dance ---------- */
@@ -1112,6 +1091,46 @@ function finishRoll() {
 const pl = {on: false, id: 0, x0: 0, y0: 0, dx: 0, dy: 0, d: 0, moved: 0, tick: 0, rel: null};
 const PC = [[51, 232, 90], [255, 226, 61], [255, 138, 0], [255, 35, 64]];   // green, yellow, orange, red
 let lastUp = 0;
+// while pulling: a rumble builds with the bar (pitch, loudness, rattle) and the whole screen shakes harder;
+// full bar = loud and as hard as the jackpot shake; let go and both stop at once
+let rum = null;
+function rumbleStart() {
+  if (!A.ctx || rum) return;
+  const c = A.ctx, t = c.currentTime;
+  const o1 = c.createOscillator(), o2 = c.createOscillator(), nz = c.createBufferSource(), lfo = c.createOscillator();
+  const lp = c.createBiquadFilter(), bp = c.createBiquadFilter(), ng = c.createGain(), am = c.createGain(), lg = c.createGain(), g = c.createGain();
+  o1.type = o2.type = 'sawtooth'; o1.frequency.value = 55; o2.frequency.value = 83;
+  lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 3;
+  nz.buffer = A.nb; nz.loop = true; bp.type = 'bandpass'; bp.frequency.value = 500; bp.Q.value = .9; ng.gain.value = .6;
+  lfo.type = 'square'; lfo.frequency.value = 9; lg.gain.value = .3; am.gain.value = .7;   // the rattle: the level wobbles, faster as the bar fills
+  g.gain.value = 0;
+  o1.connect(lp); o2.connect(lp); lp.connect(am); nz.connect(bp); bp.connect(ng); ng.connect(am);
+  lfo.connect(lg); lg.connect(am.gain); am.connect(g); g.connect(A.master);
+  [o1, o2, lfo].forEach(o => o.start(t)); nz.start(t, Math.random());
+  rum = {o1, o2, nz, lfo, lp, bp, g};
+}
+function rumbleSet(d) {
+  if (!rum) return;
+  const t = A.ctx.currentTime, k = .03, f = 55 + 165 * d;
+  rum.o1.frequency.setTargetAtTime(f, t, k); rum.o2.frequency.setTargetAtTime(f * 1.51, t, k);
+  rum.lp.frequency.setTargetAtTime(300 + 2700 * d * d, t, k);
+  rum.bp.frequency.setTargetAtTime(500 + 2500 * d, t, k);
+  rum.lfo.frequency.setTargetAtTime(9 + 21 * d, t, k);
+  rum.g.gain.setTargetAtTime(.38 * Math.pow(d, 1.5), t, k);
+}
+function rumbleStop() {
+  if (!rum) return;
+  const r = rum, t = A.ctx.currentTime; rum = null;
+  r.g.gain.cancelScheduledValues(t); r.g.gain.setTargetAtTime(0, t, .008);
+  [r.o1, r.o2, r.lfo, r.nz].forEach(o => { try { o.stop(t + .08); } catch (e) {} });
+}
+function quake(d) {
+  if (RM) return;
+  const a = cell * .12 * d * d, jx = ((Math.random() * 2 - 1) * a).toFixed(1), jy = ((Math.random() * 2 - 1) * a * .6).toFixed(1);
+  app.style.transform = 'translate(' + jx + 'px,' + jy + 'px) rotate(' + ((Math.random() * 2 - 1) * d * d).toFixed(2) + 'deg)';
+  bg.style.transform = 'translate(' + jx + 'px,' + jy + 'px) scale(' + (1 + .08 * d * d).toFixed(3) + ')';   // a touch bigger so no edge shows
+}
+function quakeOff() { app.style.removeProperty('transform'); bg.style.removeProperty('transform'); }
 function pullColor(d) {
   const x = Math.min(.999, Math.max(0, d)) * 3, i = Math.floor(x), u = x - i, a = PC[i], b = PC[i + 1];
   return 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * u)).join(',') + ')';
@@ -1126,7 +1145,7 @@ function spinDown(e) {
   try { spinBtn.setPointerCapture(e.pointerId); } catch (er) {}
   Object.assign(pl, {on: true, id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, d: 0, moved: 0, tick: 0, rel: null});
   spinBtn.classList.add('pull');
-  showHint();
+  showHint(); rumbleStart();
 }
 function spinMove(e) {
   if (!pl.on || e.pointerId !== pl.id) return;
@@ -1141,6 +1160,7 @@ function spinMove(e) {
 function spinUp(e, cancel) {
   if (!pl.on || e.pointerId !== pl.id) return;
   pl.on = false; lastUp = performance.now();
+  rumbleStop(); quakeOff();   // let go: noise and shake stop at once
   const d = pl.d;
   pl.rel = {t0: lastUp, dx: pl.dx, dy: pl.dy, d};
   pf.style.width = '0%';   // the bar empties at once
@@ -1160,6 +1180,7 @@ function stepPull(now) {
   if (pl.on) {
     const L = Math.hypot(pl.dx, pl.dy), k = L > 0 ? Math.min(.3 * L, cell * .35) / L : 0;
     ox = pl.dx * k; oy = pl.dy * k; d = pl.d; sh = d;
+    quake(d); rumbleSet(d);
   } else {
     // let go: the bar is empty at once; the button snaps straight back a hair past its spot and settles
     const r = pl.rel, L = Math.hypot(r.dx, r.dy), k = L > 0 ? Math.min(.3 * L, cell * .35) / L : 0;
@@ -1265,6 +1286,7 @@ spinBtn.addEventListener('pointerdown', spinDown);
 spinBtn.addEventListener('pointermove', spinMove);
 spinBtn.addEventListener('pointerup', e => spinUp(e, false));
 spinBtn.addEventListener('pointercancel', e => spinUp(e, true));
+spinBtn.addEventListener('lostpointercapture', e => spinUp(e, true));   // a drag lost any other way never leaves the rumble on
 // during the dance a tap anywhere ends it (SPIN goes through onSpinPress, the sound button stays a sound button)
 document.addEventListener('pointerdown', e => {
   if (state === 'dance' && performance.now() - danceAt > 600 && !spinBtn.contains(e.target) && !sndBtn.contains(e.target)) endDance();
