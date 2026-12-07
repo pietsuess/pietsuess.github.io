@@ -145,6 +145,11 @@ button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cu
 .dark{position:fixed;inset:0;z-index:9;background:#000;opacity:0;visibility:hidden;transition:opacity 2s ease-in-out,visibility 0s 2s}
 .dark.on{opacity:1;visibility:visible;transition:opacity 2s ease-in-out}
 .dark.now{transition:none}
+/* pop words: his words slam in, tilted, above or below the reels, about a second each */
+.pops{position:fixed;inset:0;z-index:3;pointer-events:none;overflow:hidden}
+.popw{position:absolute;transform:rotate(var(--r));animation:popWord 1.05s ease-out both}
+@keyframes popWord{0%{opacity:0;transform:rotate(var(--r)) scale(.3)}16%{opacity:1;transform:rotate(var(--r)) scale(1.12)}28%{transform:rotate(var(--r)) scale(1)}80%{opacity:1;transform:rotate(var(--r)) scale(1)}100%{opacity:0;transform:rotate(var(--r)) scale(.5)}}
+@keyframes popFade{0%,100%{opacity:0}15%,80%{opacity:1}}
 
 /* coins + candy, flash, shake */
 #fx{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
@@ -192,6 +197,7 @@ button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cu
   .rays{animation:none}
   .spin.ready,.spin.ready::after,.party .topper,.hint{animation:none}
   .dance .machine,.dance .topper,.panel .gt.pop{animation:none}
+  .popw{animation-name:popFade}
   .win.dance .ln{animation:slam .5s cubic-bezier(.18,1.55,.4,1) both;animation-delay:calc(var(--n)*90ms)}
 }
 </style>
@@ -219,6 +225,7 @@ button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cu
 
 <canvas id="fx"></canvas>
 <div class="win" id="win"><div class="glow"></div><div class="lines" id="wLines"></div></div>
+<div class="pops" id="pops"></div>
 <div id="flash"></div>
 <div class="dark" id="dark"></div>
 
@@ -290,7 +297,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 /* ---------- elements ---------- */
 const app = $('app'), bg = $('bg'), raysC = $('rays'), balEl = $('bal'), balTxt = $('balTxt'), sndBtn = $('snd');
 const spinBtn = $('spin'), topper = $('topper'), panel = $('panel'), machine = $('machine');
-const win = $('win'), wLines = $('wLines'), flashEl = $('flash'), fx = $('fx');
+const win = $('win'), wLines = $('wLines'), flashEl = $('flash'), fx = $('fx'), popsEl = $('pops');
 const pf = $('pf'), hint = $('hint'), ctrl = spinBtn.parentNode, darkEl = $('dark');
 const ns = $('ns'), nameIn = $('nameIn'), nameGo = $('nameGo'), pickW = $('pickW'), pickL = $('pickL'), yesGo = $('yesGo');
 const reels = Array.from(document.querySelectorAll('.reel')).map((el, i) => ({el, i, strip: el.querySelector('.strip'), cells: [], m: null, stopped: true, lastCell: 0}));
@@ -871,6 +878,7 @@ function slam() {
 }
 function onReelStop(i) {
   sfx.stop(i); buzz(14);
+  if (i < 2) later(popWord, 400);   // a word .4 s after reels 1 and 2 land
   if (i === 1 && cur.tease && !reels[2].stopped && reels[2].m.mode !== 'slam') {
     reels[2].el.classList.add('tease');
     document.body.classList.add('party');
@@ -881,6 +889,7 @@ function onReelStop(i) {
 function onAllStopped() {
   reels.forEach(r => { if (r.cells[2]) r.cells[2].classList.add('hit'); });
   sfx.land();
+  later(popWord, 400);   // and .4 s after the win lands
   setTimeout(() => celebrate(cur), RM ? 150 : 380);
 }
 
@@ -917,8 +926,7 @@ function celebrate(o) {
   const mr = machine.getBoundingClientRect(), cx = mr.left + mr.width / 2, cy = mr.top + mr.height * .5;
   fountain(c.n, cx, cy, c.pw);
   if (o.tier >= 2) later(() => fountain(c.n * .6, cx, cy, c.pw), 650);
-  every(() => fountain(c.n * .3, cx, cy, c.pw), 2300, Math.max(1, Math.floor((c.stay - 2500) / 2300)));
-  if (o.tier === 3) every(() => rain(6), 70, 190);
+  every(() => fountain(c.n * .3, cx, cy, c.pw), 2300, Math.max(1, Math.floor((c.stay - 2500) / 2300)));  if (o.tier === 3) every(() => rain(6), 70, 190);
   fireworks(c.stay, c.fw, o.tier >= 2 ? 2 : 1);
   sfx.chime(o.tier);
   if (o.tier >= 1) sfx.fanfare(o.tier);
@@ -993,6 +1001,44 @@ function showLines(L, cls, amt, k) {
   win.className = 'win ' + cls;
 }
 
+/* ---------- pop words: his words slam in, tilted, above or below the reels; never over the middle line or the banner ---------- */
+const POPS = ['SUCCESS!', 'VICTORY!', 'WINNING!', 'ALL IS POSSIBLE!', 'YOU DID IT!', 'SUCH SKILL!', 'TRIUMPH!', 'CHAMPION!', 'UNSTOPPABLE!',
+  'ON FIRE!', 'PURE GOLD!', 'NUMBER ONE!', 'BORN TO WIN!', 'YOU DESERVE IT!'];
+const POPC = ['g-yellow', 'g-pink', 'g-white', 'g-gold'];
+const reelWin = machine.querySelector('.window');
+let popBag = [], popLast = '', popSide = 0;
+function popWord() {
+  if (state === 'dark' || app.classList.contains('hidden')) return;
+  if (!popBag.length) {   // every word once, in a new random order, before any repeats
+    popBag = POPS.slice().sort(() => Math.random() - .5);
+    if (popBag[0] === popLast) popBag.push(popBag.shift());
+  }
+  const txt = popBag.shift(); popLast = txt;
+  const W = innerWidth, H = innerHeight, cs = getComputedStyle(app);
+  // two zones: above the reel window and below it, both clear of the banner while it is up
+  let a0 = parseFloat(cs.paddingTop) || 10, a1 = machine.offsetTop + reelWin.offsetTop, b0 = a1 + reelWin.offsetHeight, b1 = H - (parseFloat(cs.paddingBottom) || 14);
+  if (win.classList.contains('on') && wLines.offsetHeight) { a1 = Math.min(a1, wLines.offsetTop); b0 = Math.max(b0, wLines.offsetTop + wLines.offsetHeight); }
+  const el = gt(txt, POPC[Math.random() * POPC.length | 0]); el.classList.add('popw');
+  popsEl.appendChild(el);
+  fit(el, W - 28, cell * .42);
+  // room for the tilt and the 1.12 overshoot
+  const r = (Math.random() * 2 - 1) * 6, rad = Math.abs(r) * Math.PI / 180, co = Math.cos(rad), si = Math.sin(rad);
+  const w = el.offsetWidth, h = el.offsetHeight, ew = (w * co + h * si) * 1.12, eh = (h * co + w * si) * 1.12;
+  // sides take turns; the other side when this one is shorter than the word
+  let z = popSide ? [b0, b1] : [a0, a1];
+  const o = popSide ? [a0, a1] : [b0, b1];
+  if (z[1] - z[0] < eh && o[1] - o[0] > z[1] - z[0]) z = o;
+  popSide ^= 1;
+  const s = Math.min(1, (z[1] - z[0]) / eh, (W - 28) / ew), fs = parseFloat(el.style.fontSize) * s;
+  if (fs < 14) { el.remove(); return; }
+  el.style.fontSize = fs.toFixed(1) + 'px';
+  const cx = 14 + ew * s / 2 + Math.random() * Math.max(0, W - 28 - ew * s), cy = z[0] + eh * s / 2 + Math.random() * Math.max(0, z[1] - z[0] - eh * s);
+  el.style.left = (cx - w * s / 2).toFixed(1) + 'px'; el.style.top = (cy - h * s / 2).toFixed(1) + 'px';
+  el.style.setProperty('--r', r.toFixed(1) + 'deg');
+  el.addEventListener('animationend', () => el.remove());
+  while (popsEl.children.length > 3) popsEl.firstChild.remove();
+}
+
 /* ---------- every 4th win: SPECIAL PRIZE, then the celebration dance ---------- */
 const TITLES = [['YOU ARE A', 'CERTIFIED', 'WINNER!'], ['YOU ARE A', 'PROFESSIONAL', 'WINNER!'], ['YOU ARE A', 'WORLD CLASS', 'WINNER!'],
   ['YOU ARE A', 'HALL OF FAME', 'WINNER!'], ['YOU ARE A', 'LEGENDARY', 'WINNER!'], ['YOU ARE THE', 'WINNER OF', 'THE UNIVERSE!']];
@@ -1028,8 +1074,7 @@ function startDance() {
     document.body.classList.add('party', 'dance');
     showLines([['TIME TO DO A', 'g-white', .6], ['CELEBRATION', 'g-yellow', 1], ['DANCE!', 'g-pink', 1.3]], 'on dance');
     playLoop(DBAR, DANCE_BARS + 1, danceBar);
-    every(k => { rain(4); if (k % 2) launch(1); }, DBAR * 1000, DANCE_BARS);
-    later(endDance, (DANCE_BARS * DBAR + 1.3) * 1000);
+    every(k => { rain(4); if (k % 2) launch(1); }, DBAR * 1000, DANCE_BARS);    later(endDance, (DANCE_BARS * DBAR + 1.3) * 1000);
   }, 360);
 }
 // 30 s of music, or a tap ends it
@@ -1055,7 +1100,7 @@ function rollStep(now) {
   const u = Math.min(1, (now - roll.t0) / roll.dur), e = 1 - Math.pow(1 - u, 3);
   setBal(roll.from + (roll.to - roll.from) * e); setAmt(roll.amt * e);
   if (u < 1 && now - roll.tick > 55) { roll.tick = now; sfx.coin(u); }
-  if (u >= 1) finishRoll();
+  if (u >= 1) { finishRoll(); later(popWord, 400); }   // .4 s after the money (or the prize bonus) finishes counting
 }
 function finishRoll() {
   if (!roll) return;
